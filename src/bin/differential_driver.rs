@@ -267,20 +267,18 @@ fn run_bitwise(msb: bool, tokens: Vec<String>) {
                     }
                 }
             }
-            'z' => {
-                if reading {
-                    let bytes = if msb {
-                        oggpackB_bytes(&r)
-                    } else {
-                        oggpack_bytes(&r)
-                    };
-                    let bits = if msb {
-                        oggpackB_bits(&r)
-                    } else {
-                        oggpack_bits(&r)
-                    };
-                    println!("z {} {}", bytes, bits);
-                }
+            'z' if reading => {
+                let bytes = if msb {
+                    oggpackB_bytes(&r)
+                } else {
+                    oggpack_bytes(&r)
+                };
+                let bits = if msb {
+                    oggpackB_bits(&r)
+                } else {
+                    oggpack_bits(&r)
+                };
+                println!("z {} {}", bytes, bits);
             }
             _ => {}
         }
