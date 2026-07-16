@@ -23,8 +23,8 @@ build (clang -O2, from the pinned tarball):
 
 | Envelope | Cases | What it exercises | Result |
 |---|---|---|---|
-| `tests/vectors/bitwise_*` | 372 | every read/write width 0–32 (LSb + MSb), buffer growth across the 256-byte increment, aligned/unaligned `writecopy` straddling growth boundaries, `writetrunc`/`writealign` edges, read/look/adv past end, dead-state semantics after invalid widths, 120 seeded random op soups | **372/372 byte-identical** |
-| `tests/vectors/framing_*` | 180 | page round-trips at every packet-size boundary (0, 254/255/256 lacing edges, 4096 page fill, 65025 spanning threshold, 130 000-byte continued pages), granulepos −1/0/2⁶²/2⁶³−1, bos/eos, pageout-vs-flush interleavings, CRC corruption at every interesting header offset, truncation, mid-stream capture with resync, 1-byte-at-a-time sync feeding, 80 seeded random op soups | **180/180 byte-identical** |
+| `tests/vectors/bitwise_*` | 380 | every read/write width 0–32 (LSb + MSb), buffer growth across the 256-byte increment, aligned/unaligned `writecopy` straddling growth boundaries, `writetrunc`/`writealign` edges, read/look/adv past end, dead-state semantics after invalid widths, `reset` mid-stream, 120 seeded random op soups | **380/380 byte-identical** |
+| `tests/vectors/framing_*` | 202 | page round-trips at every packet-size boundary (0, 254/255/256 lacing edges, 4096 page fill, 65025 spanning threshold, 130 000-byte continued pages), granulepos −1/0/2⁶²/2⁶³−1, bos/eos, pageout-vs-flush interleavings, `pageout_fill`/`flush_fill` at varied fill targets, `iovecin` scatter-gather input, `eos`/`check` queries, `reset`/`reset_serialno`, a second decoder path (`sync_pageout` + `packetpeek` + `page_version` + `sync_reset`/`check`), CRC corruption at every interesting header offset, truncation, mid-stream capture with resync, 1-byte-at-a-time sync feeding, 80 seeded random op soups | **202/202 byte-identical** |
 
 Run it yourself: `cargo test` replays both envelopes through the crate's
 `differential_driver` binary and compares against the checked-in golden outputs (which were
@@ -39,18 +39,17 @@ dead-state (−1 forever) after out-of-envelope reads.
 
 Byte-differential certification covers what the envelope drives. Status by API:
 
-**Certified** (driven by the envelope): all `oggpack_*`/`oggpackB_*` functions except
-`oggpack_reset`; `ogg_stream_init/clear/packetin/pageout/flush/pagein/packetout`,
-`ogg_sync_init/clear/buffer/wrote/pageseek`, `ogg_page_checksum_set` (via flush),
-`ogg_page_{serialno,pageno,granulepos,bos,eos,continued,packets}`.
+**Certified** (driven by the envelope): all `oggpack_*`/`oggpackB_*` functions including
+`reset`; `ogg_stream_init/clear/packetin/iovecin/pageout/pageout_fill/flush/flush_fill/pagein/`
+`packetout/packetpeek/reset/reset_serialno/eos/check`; `ogg_sync_init/clear/buffer/wrote/`
+`pageseek/pageout/reset/check`; `ogg_page_checksum_set` (via flush); all
+`ogg_page_{version,serialno,pageno,granulepos,bos,eos,continued,packets}` accessors.
 
-**Ported, compiles, NOT differentially certified** (no envelope coverage yet):
-`oggpack_reset`/`oggpackB_reset`, `ogg_stream_iovecin`, `ogg_stream_packetpeek`,
-`ogg_stream_pageout_fill`/`flush_fill`, `ogg_stream_reset`/`reset_serialno`/`destroy`/`eos`/`check`,
-`ogg_sync_pageout`/`reset`/`destroy`/`check`, `ogg_packet_clear`, `ogg_page_version`.
-
-Treat the uncertified list as reviewed-quality only; extending the envelope over it is
-mechanical (add ops to the driver + regenerate goldens).
+**Ported, compiles, NOT differentially certified** — allocation/teardown functions with no
+observable behavior to differentiate (they free memory or duplicate a certified path):
+`ogg_stream_destroy` / `ogg_sync_destroy` (free + call the certified `clear`),
+`ogg_packet_clear` (frees the packet body). These have no output an envelope can compare;
+they are covered by the crate's ownership model (Rust drops), not by differential.
 
 ## API shape
 

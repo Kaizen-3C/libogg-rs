@@ -2,19 +2,23 @@ use std::io::{self, BufRead};
 
 use libogg_rs::bitwise::{
     oggpackB_adv, oggpackB_adv1, oggpackB_bits, oggpackB_bytes, oggpackB_get_buffer, oggpackB_look,
-    oggpackB_look1, oggpackB_read, oggpackB_read1, oggpackB_readinit, oggpackB_write,
-    oggpackB_writealign, oggpackB_writecheck, oggpackB_writeclear, oggpackB_writecopy,
-    oggpackB_writeinit, oggpackB_writetrunc, oggpack_adv, oggpack_adv1, oggpack_bits,
-    oggpack_buffer, oggpack_bytes, oggpack_get_buffer, oggpack_look, oggpack_look1, oggpack_read,
-    oggpack_read1, oggpack_readinit, oggpack_write, oggpack_writealign, oggpack_writecheck,
-    oggpack_writeclear, oggpack_writecopy, oggpack_writeinit, oggpack_writetrunc,
+    oggpackB_look1, oggpackB_read, oggpackB_read1, oggpackB_readinit, oggpackB_reset,
+    oggpackB_write, oggpackB_writealign, oggpackB_writecheck, oggpackB_writeclear,
+    oggpackB_writecopy, oggpackB_writeinit, oggpackB_writetrunc, oggpack_adv, oggpack_adv1,
+    oggpack_bits, oggpack_buffer, oggpack_bytes, oggpack_get_buffer, oggpack_look, oggpack_look1,
+    oggpack_read, oggpack_read1, oggpack_readinit, oggpack_reset, oggpack_write,
+    oggpack_writealign, oggpack_writecheck, oggpack_writeclear, oggpack_writecopy,
+    oggpack_writeinit, oggpack_writetrunc,
 };
 use libogg_rs::framing::{
-    ogg_packet, ogg_page, ogg_page_bos, ogg_page_continued, ogg_page_eos, ogg_page_granulepos,
-    ogg_page_packets, ogg_page_pageno, ogg_page_serialno, ogg_stream_clear, ogg_stream_flush,
-    ogg_stream_init, ogg_stream_packetin, ogg_stream_packetout, ogg_stream_pagein,
-    ogg_stream_pageout, ogg_stream_state, ogg_sync_buffer, ogg_sync_clear, ogg_sync_init,
-    ogg_sync_pageseek, ogg_sync_state, ogg_sync_wrote,
+    ogg_iovec_t, ogg_packet, ogg_page, ogg_page_bos, ogg_page_continued, ogg_page_eos,
+    ogg_page_granulepos, ogg_page_packets, ogg_page_pageno, ogg_page_serialno, ogg_page_version,
+    ogg_stream_check, ogg_stream_clear, ogg_stream_eos, ogg_stream_flush, ogg_stream_flush_fill,
+    ogg_stream_init, ogg_stream_iovecin, ogg_stream_packetin, ogg_stream_packetout,
+    ogg_stream_packetpeek, ogg_stream_pagein, ogg_stream_pageout, ogg_stream_pageout_fill,
+    ogg_stream_reset, ogg_stream_reset_serialno, ogg_stream_state, ogg_sync_buffer, ogg_sync_check,
+    ogg_sync_clear, ogg_sync_init, ogg_sync_pageout, ogg_sync_pageseek, ogg_sync_reset,
+    ogg_sync_state, ogg_sync_wrote,
 };
 
 fn hexval(c: char) -> i32 {
@@ -280,6 +284,13 @@ fn run_bitwise(msb: bool, tokens: Vec<String>) {
                 };
                 println!("z {} {}", bytes, bits);
             }
+            'E' => {
+                if msb {
+                    oggpackB_reset(&mut o);
+                } else {
+                    oggpack_reset(&mut o);
+                }
+            }
             _ => {}
         }
         idx += 1;
@@ -456,6 +467,154 @@ fn run_framing(tokens: Vec<String>) {
                     accum.copy_within(n as usize..accum_len, 0);
                 }
                 accum_len -= n as usize;
+            }
+            'i' => {
+                idx += 1;
+                let len: i64 = tokens.get(idx).map(|s| s.parse().unwrap_or(0)).unwrap_or(0);
+                idx += 1;
+                let seed: u32 = tokens.get(idx).map(|s| s.parse().unwrap_or(0)).unwrap_or(0);
+                idx += 1;
+                let gp: i64 = tokens.get(idx).map(|s| s.parse().unwrap_or(0)).unwrap_or(0);
+                let len = if len < 0 {
+                    0
+                } else if len > PKT_MAX as i64 {
+                    PKT_MAX as i64
+                } else {
+                    len
+                } as usize;
+                synth(&mut pktbuf, len, seed);
+                let half = len / 2;
+                let iov = [
+                    ogg_iovec_t {
+                        iov_base: pktbuf[..half].to_vec(),
+                        iov_len: half,
+                    },
+                    ogg_iovec_t {
+                        iov_base: pktbuf[half..len].to_vec(),
+                        iov_len: len - half,
+                    },
+                ];
+                ogg_stream_iovecin(&mut os, &iov, 2, 0, gp);
+                pno += 1;
+            }
+            'O' => {
+                idx += 1;
+                let nfill: i32 = tokens.get(idx).map(|s| s.parse().unwrap_or(0)).unwrap_or(0);
+                let mut og = ogg_page::new();
+                while ogg_stream_pageout_fill(&mut os, &mut og, nfill) > 0 {
+                    if accum_len + og.header_len as usize + og.body_len as usize <= ACCUM_MAX {
+                        accum[accum_len..accum_len + og.header_len as usize]
+                            .copy_from_slice(&og.header);
+                        accum_len += og.header_len as usize;
+                        accum[accum_len..accum_len + og.body_len as usize]
+                            .copy_from_slice(&og.body);
+                        accum_len += og.body_len as usize;
+                    }
+                    emit_page(&og);
+                }
+            }
+            'F' => {
+                idx += 1;
+                let nfill: i32 = tokens.get(idx).map(|s| s.parse().unwrap_or(0)).unwrap_or(0);
+                let mut og = ogg_page::new();
+                while ogg_stream_flush_fill(&mut os, &mut og, nfill) > 0 {
+                    if accum_len + og.header_len as usize + og.body_len as usize <= ACCUM_MAX {
+                        accum[accum_len..accum_len + og.header_len as usize]
+                            .copy_from_slice(&og.header);
+                        accum_len += og.header_len as usize;
+                        accum[accum_len..accum_len + og.body_len as usize]
+                            .copy_from_slice(&og.body);
+                        accum_len += og.body_len as usize;
+                    }
+                    emit_page(&og);
+                }
+            }
+            'Q' => {
+                println!("Q {} {}", ogg_stream_eos(&os), ogg_stream_check(&os));
+            }
+            'Y' => {
+                ogg_stream_reset(&mut os);
+            }
+            'W' => {
+                idx += 1;
+                let ser: i32 = tokens.get(idx).map(|s| s.parse().unwrap_or(0)).unwrap_or(0);
+                ogg_stream_reset_serialno(&mut os, ser);
+            }
+            'd' => {
+                let mut fed: i64 = 0;
+                let mut step: i64 = if chunk <= 0 { accum_len as i64 } else { chunk };
+                if step <= 0 {
+                    step = 1;
+                }
+                let mut oy = ogg_sync_state::new();
+                ogg_sync_init(&mut oy);
+                let mut ds = ogg_stream_state::new();
+                ogg_stream_init(&mut ds, serial);
+
+                while fed < accum_len as i64 || fed == 0 {
+                    let mut now = accum_len as i64 - fed;
+                    if now > step {
+                        now = step;
+                    }
+                    if now > 0 {
+                        let buf_ret = ogg_sync_buffer(&mut oy, now);
+                        if buf_ret < 0 {
+                            break;
+                        }
+                        let buf_off = buf_ret as usize;
+                        oy.data[buf_off..buf_off + now as usize]
+                            .copy_from_slice(&accum[fed as usize..(fed + now) as usize]);
+                        ogg_sync_wrote(&mut oy, now);
+                        fed += now;
+                    }
+
+                    loop {
+                        let mut og = ogg_page::new();
+                        if ogg_sync_pageout(&mut oy, &mut og) <= 0 {
+                            break;
+                        }
+                        println!(
+                            "H {} {} {} {}",
+                            ogg_page_version(&og),
+                            ogg_page_serialno(&og),
+                            ogg_page_pageno(&og),
+                            ogg_page_packets(&og)
+                        );
+                        ogg_stream_pagein(&mut ds, &og);
+                        loop {
+                            let mut pp = ogg_packet::new();
+                            let pk = ogg_stream_packetpeek(&mut ds, &mut pp);
+                            let mut dp = ogg_packet::new();
+                            let po = ogg_stream_packetout(&mut ds, &mut dp);
+                            if po == 0 {
+                                break;
+                            }
+                            if po < 0 {
+                                println!("K -1");
+                                continue;
+                            }
+                            let crc = fnv32(&dp.packet, dp.bytes);
+                            println!(
+                                "k {} {:08x} {} {} {} {} pk={}",
+                                dp.bytes,
+                                crc,
+                                dp.granulepos,
+                                dp.b_o_s,
+                                dp.e_o_s,
+                                dp.packetno,
+                                if pk > 0 && pp.bytes == dp.bytes { 1 } else { 0 }
+                            );
+                        }
+                    }
+
+                    if accum_len == 0 {
+                        break;
+                    }
+                }
+                ogg_sync_reset(&mut oy);
+                println!("qr {}", ogg_sync_check(&oy));
+                ogg_stream_clear(&mut ds);
+                ogg_sync_clear(&mut oy);
             }
             'D' => {
                 let mut fed: i64 = 0;

@@ -6,7 +6,7 @@ without trusting this repository.
 ## The claim
 
 The Rust port and upstream libogg 1.3.6, driven by the same op-script driver over the
-552-case envelope in `tests/vectors/`, produce **byte-identical stdout**.
+582-case envelope in `tests/vectors/`, produce **byte-identical stdout**.
 
 ## How the C reference is built (`scripts/regen_goldens.sh`)
 

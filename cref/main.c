@@ -131,6 +131,9 @@ static void run_bitwise(int msb){
                (int)(msb?oggpackB_bytes(&r):oggpack_bytes(&r)),
                (int)(msb?oggpackB_bits(&r):oggpack_bits(&r)));
       break;
+    case 'E':   /* reset the write buffer (oggpack_reset/oggpackB_reset) */
+      if(msb)oggpackB_reset(&o);else oggpack_reset(&o);
+      break;
     default:
       break;
     }
@@ -241,6 +244,83 @@ static void run_framing(void){
       if(n>accum_len)n=accum_len;
       memmove(accum,accum+n,accum_len-n);
       accum_len-=n;
+    }break;
+    case 'i':{   /* iovecin: synthesized body split into 2 iovecs */
+      long len=atol(nexttok());
+      unsigned long seed=strtoul(nexttok(),NULL,10);
+      long long gp=atoll(nexttok());
+      ogg_iovec_t iov[2];
+      long half;
+      if(len<0)len=0;
+      if(len>PKT_MAX)len=PKT_MAX;
+      synth(pktbuf,len,seed);
+      half=len/2;
+      iov[0].iov_base=pktbuf;       iov[0].iov_len=(size_t)half;
+      iov[1].iov_base=pktbuf+half;  iov[1].iov_len=(size_t)(len-half);
+      ogg_stream_iovecin(&os,iov,2,0,(ogg_int64_t)gp);
+      pno++;
+    }break;
+    case 'O':{   /* pageout_fill */
+      int nfill=atoi(nexttok());
+      while(ogg_stream_pageout_fill(&os,&og,nfill)>0)
+        emit_page(&og);
+    }break;
+    case 'F':{   /* flush_fill */
+      int nfill=atoi(nexttok());
+      while(ogg_stream_flush_fill(&os,&og,nfill)>0)
+        emit_page(&og);
+    }break;
+    case 'Q':    /* eos + check queries */
+      printf("Q %d %d\n",ogg_stream_eos(&os),ogg_stream_check(&os));
+      break;
+    case 'Y':    /* reset encode stream */
+      ogg_stream_reset(&os);
+      break;
+    case 'W':{   /* reset_serialno */
+      long ser=atol(nexttok());
+      ogg_stream_reset_serialno(&os,(int)ser);
+    }break;
+    case 'd':{   /* alt decode: sync_pageout + page_version + packetpeek + sync_reset */
+      long fed=0;
+      long step=(chunk<=0)?accum_len:chunk;
+      ogg_sync_init(&oy);
+      ogg_stream_init(&ds,(int)serial);
+      if(step<=0)step=1;
+      while(fed<accum_len||fed==0){
+        long now=accum_len-fed;
+        char *buf;
+        if(now>step)now=step;
+        if(now>0){
+          buf=ogg_sync_buffer(&oy,now);
+          if(!buf)break;
+          memcpy(buf,accum+fed,now);
+          ogg_sync_wrote(&oy,now);
+          fed+=now;
+        }
+        while(ogg_sync_pageout(&oy,&og)>0){
+          printf("H %d %d %ld %d\n",
+                 ogg_page_version(&og),ogg_page_serialno(&og),
+                 ogg_page_pageno(&og),ogg_page_packets(&og));
+          ogg_stream_pagein(&ds,&og);
+          for(;;){
+            ogg_packet pp;
+            int pk=ogg_stream_packetpeek(&ds,&pp);
+            int po=ogg_stream_packetout(&ds,&dp);
+            if(po==0)break;
+            if(po<0){printf("K -1\n");continue;}
+            printf("k %ld %08lx %lld %ld %ld %lld pk=%d\n",
+                   dp.bytes,fnv32(dp.packet,dp.bytes),
+                   (long long)dp.granulepos,dp.b_o_s,dp.e_o_s,
+                   (long long)dp.packetno,
+                   (pk>0 && pp.bytes==dp.bytes)?1:0);
+          }
+        }
+        if(accum_len==0)break;
+      }
+      ogg_sync_reset(&oy);
+      printf("qr %d\n",ogg_sync_check(&oy));
+      ogg_stream_clear(&ds);
+      ogg_sync_clear(&oy);
     }break;
     case 'D':{
       long fed=0;
