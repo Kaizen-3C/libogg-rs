@@ -14,7 +14,7 @@ The entire crate is **`#![forbid(unsafe_code)]`** and has **zero dependencies**.
 - Licensed BSD-3-Clause, identical to upstream; see `LICENSE` (upstream `COPYING` with the
   original Xiph.Org copyright retained).
 
-## Certification methodology
+## How the check works
 
 This port was not reviewed into correctness — it was **measured** into it. The C sources and
 the Rust port are both driven by an identical op-script harness over a declared input
@@ -37,17 +37,17 @@ dead-state (−1 forever) after out-of-envelope reads.
 
 ## Coverage honesty
 
-Byte-differential certification covers what the envelope drives. Status by API:
+The byte-differential check covers what the envelope drives. Status by API:
 
-**Certified** (driven by the envelope): all `oggpack_*`/`oggpackB_*` functions including
+**Checked** (driven by the envelope): all `oggpack_*`/`oggpackB_*` functions including
 `reset`; `ogg_stream_init/clear/packetin/iovecin/pageout/pageout_fill/flush/flush_fill/pagein/`
 `packetout/packetpeek/reset/reset_serialno/eos/check`; `ogg_sync_init/clear/buffer/wrote/`
 `pageseek/pageout/reset/check`; `ogg_page_checksum_set` (via flush); all
 `ogg_page_{version,serialno,pageno,granulepos,bos,eos,continued,packets}` accessors.
 
-**Ported, compiles, NOT differentially certified** — allocation/teardown functions with no
-observable behavior to differentiate (they free memory or duplicate a certified path):
-`ogg_stream_destroy` / `ogg_sync_destroy` (free + call the certified `clear`),
+**Ported, compiles, NOT differentially checked** — allocation/teardown functions with no
+observable behavior to differentiate (they free memory or duplicate a checked path):
+`ogg_stream_destroy` / `ogg_sync_destroy` (free + call the checked `clear`),
 `ogg_packet_clear` (frees the packet body). These have no output an envelope can compare;
 they are covered by the crate's ownership model (Rust drops), not by differential.
 
@@ -64,6 +64,6 @@ wrapper on top, out of scope here).
 - `src/bitwise.rs` — `bitwise.c` port (LSb + MSb engines)
 - `src/framing.rs` — `framing.c` port (streams, pages, sync, CRC)
 - `src/ogg_types.rs` — the `os_types.h` integer typedefs
-- `src/bin/differential_driver.rs` — the certification op-script driver (mirrors the C
+- `src/bin/differential_driver.rs` — the differential op-script driver (mirrors the C
   harness driver line-for-line)
 - `tests/differential.rs` + `tests/vectors/` — full envelope replay

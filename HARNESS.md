@@ -28,7 +28,7 @@ The Rust port and upstream libogg 1.3.6, driven by the same op-script driver ove
 5. Compile with `cref/main.c`, the op-script driver.
 
 The same driver logic exists in Rust as `src/bin/differential_driver.rs` (it is part of the
-port and was certified with it). CI runs `scripts/regen_goldens.sh` on every commit: the
+port and was checked with it). CI runs `scripts/regen_goldens.sh` on every commit: the
 upstream-built C binary and the Rust binary replay both envelopes and are byte-compared
 against each other and against the checked-in goldens.
 
