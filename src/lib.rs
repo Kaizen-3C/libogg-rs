@@ -4,10 +4,10 @@
 //! implementation of the Ogg media container: the `oggpack`/`oggpackB` bit-packing
 //! engines (`bitwise`) and the page/packet framing layer (`framing`).
 //!
-//! The port was produced by differential certification against the upstream C build:
+//! The port was produced by a differential check against the upstream C build:
 //! both implementations are driven over a declared input envelope and their observable
 //! output is byte-compared. See `README.md` for the methodology, the exact coverage of
-//! the certification envelope, and its limits.
+//! the differential envelope, and its limits.
 //!
 //! The entire crate is `#![forbid(unsafe_code)]`.
 

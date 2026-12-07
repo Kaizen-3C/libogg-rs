@@ -1,5 +1,5 @@
-//! Differential certification replay: drives the crate's op-script driver over the full
-//! certification envelopes and byte-compares against golden outputs produced by the
+//! Differential check replay: drives the crate's op-script driver over the full
+//! differential envelopes and byte-compares against golden outputs produced by the
 //! upstream libogg 1.3.6 C reference build (see README.md for provenance).
 
 use std::io::Write;
